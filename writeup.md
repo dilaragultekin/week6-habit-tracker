@@ -91,6 +91,8 @@ Overall verdict: **Merge Risk: Moderate**, 1 actionable comment.
    validating future writes alone does not repair existing data.
    → **Accepted and fixed:** `parse_days()` skips unparseable values;
    `test_streak_ignores_malformed_stored_day` and `test_parse_days_skips_invalid_values` added.
+   After the fix CodeRabbit re-reviewed the PR automatically: **Merge Risk: Minimal**,
+   no new actionable comments.
 2. **Security notes** (summary comment): no new data exposure; the new route checks that the
    habit exists but not who owns it, which matches the existing API (there is no auth at all).
    → No action; out of scope for this app.
