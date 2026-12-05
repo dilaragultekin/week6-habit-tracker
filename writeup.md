@@ -24,6 +24,13 @@ pip install -r requirements-dev.txt   # black and ruff pinned so local == CI
 
 **CI:** `.github/workflows/ci.yml` runs the same three steps on every push and pull request.
 
+> **CI status:** the workflow is configured, but GitHub Actions has not run on this new repository:
+> the Actions tab shows "GitHub Actions is not currently enabled on this repository" even though
+> *Settings → Actions → Allow all actions* is saved (also tried disable → re-enable and a new push).
+> Actions works on my other repositories, so this looks like a GitHub-side issue with the new repo.
+> Until it runs, the same three checks were run locally on each branch head: all pass
+> (`main` 3 tests, `feature/streak` 16, `feature/validation` 13).
+
 **Test isolation:** `conftest.py` points `main.DB_PATH` at a temporary file for every test,
 so tests never write into the real `habits.db` and cannot depend on each other's data.
 
