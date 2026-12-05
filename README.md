@@ -26,6 +26,7 @@ they never touch `habits.db`.
 - `GET /habits`
 - `POST /habits/{id}/checkin` `{ "day": "2026-09-22" }`
 - `GET /habits/{id}/checkins`
+- `GET /habits/{id}/streak` - consecutive days with a check-in, ending today
 
 ## Files
 - `main.py` - the app

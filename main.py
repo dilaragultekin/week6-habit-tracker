@@ -12,6 +12,7 @@ Test:
 
 import sqlite3
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -87,3 +88,52 @@ def list_checkins(habit_id: int):
             "SELECT day FROM checkins WHERE habit_id = ? ORDER BY day", (habit_id,)
         ).fetchall()
     return [r["day"] for r in rows]
+
+
+def current_streak(checked_days: set[date], today: date) -> int:
+    """Count consecutive checked-in days ending at ``today`` (inclusive).
+
+    Pure function so it can be unit-tested with a fixed ``today``. If ``today`` has no
+    check-in the streak is 0, even when yesterday had one. Future dates are ignored.
+    """
+    streak = 0
+    current = today
+    while current in checked_days:
+        streak += 1
+        current -= timedelta(days=1)
+    return streak
+
+
+@app.get("/habits/{habit_id}/streak")
+def get_streak(habit_id: int):
+    """Return the current streak: consecutive days with a check-in up to and including today.
+
+    "Today" is the server's local date (see writeup: timezone tradeoff).
+    """
+    with closing(get_db()) as conn:
+        habit = conn.execute("SELECT id FROM habits WHERE id = ?", (habit_id,)).fetchone()
+        if habit is None:
+            raise HTTPException(status_code=404, detail="unknown habit")
+        rows = conn.execute(
+            "SELECT DISTINCT day FROM checkins WHERE habit_id = ?", (habit_id,)
+        ).fetchall()
+
+    return {
+        "habit_id": habit_id,
+        "streak": current_streak(parse_days(r["day"] for r in rows), date.today()),
+    }
+
+
+def parse_days(raw_days) -> set[date]:
+    """Parse stored check-in days, skipping values that are not valid ISO dates.
+
+    Check-ins are not validated on this branch, so a stored value like "2026-02-30" must
+    not make every later streak request for the habit fail with a 500 (CodeRabbit finding).
+    """
+    days = set()
+    for raw in raw_days:
+        try:
+            days.add(date.fromisoformat(raw))
+        except (TypeError, ValueError):
+            continue
+    return days
