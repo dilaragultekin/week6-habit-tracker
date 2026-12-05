@@ -10,6 +10,7 @@ Test:
     pytest
 """
 
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date
@@ -21,6 +22,10 @@ from pydantic import BaseModel, field_validator
 DB_PATH = Path(__file__).parent / "habits.db"
 
 app = FastAPI(title="Habit Tracker")
+
+# Strict YYYY-MM-DD. date.fromisoformat alone is not enough: on Python 3.11+ it also
+# accepts "20260922" and "2026-W39-1", which would be stored as-is and break sorting.
+ISO_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 
 
 def get_db() -> sqlite3.Connection:
@@ -64,10 +69,12 @@ class CheckinIn(BaseModel):
     @field_validator("day")
     @classmethod
     def day_must_be_iso_date(cls, v: str) -> str:
+        if not ISO_DAY_RE.fullmatch(v):
+            raise ValueError("day must be a date in YYYY-MM-DD format, e.g. 2026-09-22")
         try:
             date.fromisoformat(v)
         except ValueError:
-            raise ValueError("day must be a valid ISO date (YYYY-MM-DD)")
+            raise ValueError(f"day {v!r} is not a real calendar date") from None
         return v
 
 

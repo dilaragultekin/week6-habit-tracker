@@ -22,9 +22,9 @@ steps on every push and pull request. Tests use a temporary database (`conftest.
 they never touch `habits.db`.
 
 ## Endpoints
-- `POST /habits` `{ "name": ... }`
+- `POST /habits` `{ "name": ... }` - empty/blank name → 422
 - `GET /habits`
-- `POST /habits/{id}/checkin` `{ "day": "2026-09-22" }`
+- `POST /habits/{id}/checkin` `{ "day": "2026-09-22" }` - day must be YYYY-MM-DD and a real date, else 422
 - `GET /habits/{id}/checkins`
 
 ## Files
