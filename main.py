@@ -90,24 +90,33 @@ def list_checkins(habit_id: int):
     return [r["day"] for r in rows]
 
 
+def current_streak(checked_days: set[date], today: date) -> int:
+    """Count consecutive checked-in days ending at ``today`` (inclusive).
+
+    Pure function so it can be unit-tested with a fixed ``today``. If ``today`` has no
+    check-in the streak is 0, even when yesterday had one. Future dates are ignored.
+    """
+    streak = 0
+    current = today
+    while current in checked_days:
+        streak += 1
+        current -= timedelta(days=1)
+    return streak
+
+
 @app.get("/habits/{habit_id}/streak")
 def get_streak(habit_id: int):
-    """Return the current streak: consecutive days with a check-in up to and including today."""
+    """Return the current streak: consecutive days with a check-in up to and including today.
+
+    "Today" is the server's local date (see writeup: timezone tradeoff).
+    """
     with closing(get_db()) as conn:
         habit = conn.execute("SELECT id FROM habits WHERE id = ?", (habit_id,)).fetchone()
         if habit is None:
             raise HTTPException(status_code=404, detail="unknown habit")
         rows = conn.execute(
-            "SELECT DISTINCT day FROM checkins WHERE habit_id = ? ORDER BY day DESC",
-            (habit_id,),
+            "SELECT DISTINCT day FROM checkins WHERE habit_id = ?", (habit_id,)
         ).fetchall()
 
     checked_days = {date.fromisoformat(r["day"]) for r in rows}
-
-    streak = 0
-    current = date.today()
-    while current in checked_days:
-        streak += 1
-        current -= timedelta(days=1)
-
-    return {"habit_id": habit_id, "streak": streak}
+    return {"habit_id": habit_id, "streak": current_streak(checked_days, date.today())}
