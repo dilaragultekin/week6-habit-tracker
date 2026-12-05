@@ -1,10 +1,9 @@
 # Week 6 — AI Code Review & Testing: Write-up
 
-- **Repository:** TODO-REPO-LINK
-- **PR 1 (Streak):** TODO-PR1-LINK
-- **PR 2 (Validation):** TODO-PR2-LINK
-- **Implementation agent:** TODO (e.g. Antigravity / Claude)
-- **AI reviewer:** CodeRabbit
+- **Repository:** https://github.com/dilaragultekin/week6-habit-tracker
+- **PR 1 (Streak):** https://github.com/dilaragultekin/week6-habit-tracker/pull/1
+- **PR 2 (Validation):** https://github.com/dilaragultekin/week6-habit-tracker/pull/2
+- **AI reviewer:** CodeRabbit (default "Chill" profile, no custom config)
 
 ---
 
@@ -13,7 +12,7 @@
 | Command | What it catches |
 |---|---|
 | `black --check .` | Formatting drift. Exits 1 if any file would be reformatted (`black .` fixes it). |
-| `ruff check .` | Rules `E/W` (style), `F` (unused imports, undefined names), `I` (import order), `B` (bugbear: likely bugs). |
+| `ruff check .` | Rules `E/W` (style), `F` (unused imports, undefined names, redefinitions), `I` (import order), `B` (bugbear: likely bugs). |
 | `pytest` | Behaviour regressions. Any failing test → exit code 1 → CI job fails. |
 
 Setup and one-command check:
@@ -46,9 +45,11 @@ $ black --check .
 would reformat main.py       → exit code 1
 ```
 
-**A real catch:** the agent's first validation commit used `raise ValueError(...)` inside an
-`except` block. Ruff's bugbear rule `B904` flagged it, so CI was red on that commit
-(TODO: link to the red CI run). The fix (`from None`) is in the follow-up commit.
+**A real catch:** the agent's first validation commit
+([e67af68](https://github.com/dilaragultekin/week6-habit-tracker/commit/e67af68f315a32c89a445540815881cde4e33eae))
+used `raise ValueError(...)` inside an `except` block. Ruff's bugbear rule flags it
+(`git checkout e67af68 && ruff check .` → `B904`). The fix (`from None`) is in the next commit.
+CodeRabbit never saw this: it reviewed the PR's final diff, where the issue was already fixed.
 
 ---
 
@@ -56,7 +57,14 @@ would reformat main.py       → exit code 1
 
 `GET /habits/{id}/streak` → `{"habit_id": 1, "streak": 3}`
 
-Commits: (1) the agent's one-shot implementation; (2) fixes from my manual review.
+Commits: agent one-shot ([e954643](https://github.com/dilaragultekin/week6-habit-tracker/commit/e9546437ccf94b8032be3f599038982a6dc42b19)) →
+my manual-review fixes ([4802745](https://github.com/dilaragultekin/week6-habit-tracker/commit/480274588881991a5cc03d9de051e12cefa1b64d)) →
+fix for CodeRabbit's finding ([18b0c78](https://github.com/dilaragultekin/week6-habit-tracker/commit/18b0c78d8bfa67a70bd20f4ad03446e8b611743e),
+[792c3d9](https://github.com/dilaragultekin/week6-habit-tracker/commit/792c3d9ccd6487f043ff3ad9732aefc9aeeb7a84)) and its tests
+([ece727f](https://github.com/dilaragultekin/week6-habit-tracker/commit/ece727f956587e9902c4f59446922e35e69764ef)).
+Note: 18b0c78 was made in the GitHub web editor and accidentally appended the new file to the
+old one (duplicate functions); 792c3d9 restores the intended file. Ruff (`F811` redefinition)
+would have flagged 18b0c78. That is another case for running the guardrails on every commit.
 
 ### My manual review (line by line)
 
@@ -73,23 +81,41 @@ Commits: (1) the agent's one-shot implementation; (2) fixes from my manual revie
 
 ### AI review (CodeRabbit)
 
-TODO: paste a short summary of each CodeRabbit comment (2–6 lines each) and link to it.
+Overall verdict: **Merge Risk: Moderate**, 1 actionable comment.
 
-1. TODO
-2. TODO
+1. **Major · Stability** — [inline comment on `main.py`](https://github.com/dilaragultekin/week6-habit-tracker/pull/1#discussion_r4813056715):
+   on this branch `CheckinIn.day` still accepts any string, so a client can store
+   `"2026-02-30"`; after that `date.fromisoformat` raises on **every** streak request for that
+   habit (permanent 500), and the API has no way to delete the bad row. It asked to skip
+   malformed stored values and test a valid streak next to a malformed row, and noted that
+   validating future writes alone does not repair existing data.
+   → **Accepted and fixed:** `parse_days()` skips unparseable values;
+   `test_streak_ignores_malformed_stored_day` and `test_parse_days_skips_invalid_values` added.
+2. **Security notes** (summary comment): no new data exposure; the new route checks that the
+   habit exists but not who owns it, which matches the existing API (there is no auth at all).
+   → No action; out of scope for this app.
 
 ### Human vs AI — Streak
 
 | Finding | Me | CodeRabbit |
 |---|---|---|
-| Testability of `date.today()` / extracted function | ✅ | TODO ✅/❌ |
-| Duplicate same-day test | ✅ | TODO |
-| Gap / month-boundary tests | ✅ | TODO |
-| Timezone off-by-one | ✅ | TODO |
-| TODO: anything CodeRabbit found that I missed | ❌ | ✅ |
+| Endpoint crashes (500) on a malformed stored day | ❌ missed | ✅ found (Major) |
+| Testability of `date.today()` / extract pure function | ✅ | ❌ |
+| Duplicate same-day test | ✅ | ❌ |
+| Gap / month-boundary / future-date tests | ✅ | ❌ (it only summarised them) |
+| Useless `ORDER BY` | ✅ | ❌ |
+| Test DB isolation (`conftest.py`) | ✅ | ❌ |
+| Timezone off-by-one | ✅ | ❌ |
 
-**Where the AI was better:** TODO (example with link).
-**Where the AI was worse:** TODO (e.g. noise, wrong or generic suggestions, missed X).
+**Where the AI was better:** it reasoned across the whole data flow, not just the diff:
+"the writer accepts any string" + "the reader parses every row" + "there is no delete route"
+→ a permanent failure for that habit. I reviewed the streak code assuming dates in the DB are
+valid, because the validation work lived on the *other* branch. CodeRabbit judged this branch
+on its own, which is how it would actually be merged.
+
+**Where the AI was worse:** it said nothing about test quality or design (clock-dependent tests,
+missing edge cases, timezone). Its summary describes the tests but does not judge whether they
+are enough. Most of my findings are of that kind.
 
 ---
 
@@ -98,14 +124,15 @@ TODO: paste a short summary of each CodeRabbit comment (2–6 lines each) and li
 `POST /habits` and `POST /habits/{id}/checkin` now return **422** with a clear message for
 empty names and malformed days.
 
-Commits: (1) the agent's one-shot implementation; (2) fixes from my manual review.
+Commits: agent one-shot ([e67af68](https://github.com/dilaragultekin/week6-habit-tracker/commit/e67af68f315a32c89a445540815881cde4e33eae)) →
+my manual-review fixes ([1aa4b6d](https://github.com/dilaragultekin/week6-habit-tracker/commit/1aa4b6ddc56589bfa730ada79da681d088c4dd3a)).
 
 ### My manual review (line by line)
 
 | # | Where | Issue | Type | Action |
 |---|---|---|---|---|
 | 1 | `day_must_be_iso_date` | **Bug:** on Python 3.11+ (our CI version), `date.fromisoformat` also accepts `"20260922"` and `"2026-W39-1"`. They passed validation and were stored raw, which breaks `ORDER BY day` and streak lookups. | Correctness | Added a strict `YYYY-MM-DD` regex (`re.ASCII`) before parsing; test `test_checkin_compact_and_week_formats_rejected`. |
-| 2 | Same | `raise` inside `except` without `from` (ruff B904, CI red). | Lint / correctness | `raise ... from None`. |
+| 2 | Same | `raise` inside `except` without `from` (ruff B904). | Lint / correctness | `raise ... from None`. |
 | 3 | Same | One message for two different errors (wrong format vs impossible date such as `2026-02-30`). | Clear messages | Two specific messages; test checks the text. |
 | 4 | Tests | Only status codes were checked, but the task asks for a *clear message*. | Test gap | `test_validation_messages_are_clear`. |
 | 5 | Tests | Missing / `null` fields not tested. | Test gap | `test_missing_or_null_fields_rejected`. |
@@ -115,32 +142,43 @@ Commits: (1) the agent's one-shot implementation; (2) fixes from my manual revie
 
 ### AI review (CodeRabbit)
 
-TODO: summary of each comment with links.
+[Review summary](https://github.com/dilaragultekin/week6-habit-tracker/pull/2#issuecomment-7444423509):
+**"No actionable comments"**, Merge Risk: Minimal. Non-blocking observations in the summary:
 
-1. TODO
-2. TODO
+1. FastAPI and Pydantic are not pinned in `requirements.txt`, while the code relies on the
+   Pydantic v2 `field_validator` API.
+2. Validation only protects future writes; rows stored before this change are not repaired,
+   and `GET /checkins` still sorts the stored strings as-is.
+3. Clients that used to send now-invalid values must change their requests.
 
 ### Human vs AI — Validation
 
 | Finding | Me | CodeRabbit |
 |---|---|---|
-| Python 3.11 `fromisoformat` accepts compact/week formats | ✅ | TODO |
-| B904 `raise from` | ✅ (via ruff) | TODO |
-| Separate message for impossible dates | ✅ | TODO |
-| Max-length on name | noted | TODO |
-| TODO: anything CodeRabbit found that I missed | ❌ | ✅ |
+| Python 3.11 `fromisoformat` accepts compact/week formats | ✅ | ❌ (reviewed the fixed version, so nothing to flag) |
+| B904 `raise ... from` | ✅ (via ruff) | ❌ (already fixed in the final diff) |
+| Separate message for impossible dates | ✅ | ❌ |
+| Max length on name | ✅ noted | ❌ |
+| Pydantic v2 used but not pinned | ❌ missed | ✅ |
+| Existing bad rows are not repaired | ❌ missed | ✅ (same theme as its PR 1 finding) |
 
-**Where the AI was better:** TODO.
-**Where the AI was worse:** TODO.
+**Where the AI was better:** dependency and operations view: unpinned Pydantic v2 and
+"what happens to data that is already in the database". I only looked at new requests.
+
+**Where the AI was worse:** it reviews the PR's final diff, not commit by commit, so it could not
+tell me that the agent's first version had a real bug (Python 3.11 date formats) and a lint error.
+The human review and ruff caught those. It also gave no feedback on whether the tests were
+strong enough.
 
 ---
 
 ## What I learned
 
-TODO: write 3–5 sentences in your own words after reading the CodeRabbit reviews. Points to
-cover: (1) black/ruff/pytest are cheap and deterministic, so they should run first and the
-LLM reviewer should not spend effort on style; (2) the bugbear rule caught a real issue in
-the agent's code before any human or AI read it; (3) what CodeRabbit found that you missed,
-and what it missed (for example the Python 3.11 date bug, if it did); (4) how far you would
-trust an AI review on its own — e.g. as a second reviewer that widens coverage, not as the
-approver.
+Deterministic guardrails should run first and on every commit: ruff caught the agent's
+`raise`-without-`from` and would have caught my own broken web-editor commit, without anyone
+reading the code. CodeRabbit was most useful where I was weakest: it followed the data across the
+whole system and found a real 500 that I missed because I assumed the other branch's validation
+was in place. My manual review was stronger on test quality, edge cases and design (testability,
+timezone, the Python 3.11 date bug), which the AI barely commented on. I am comfortable using an AI
+review as a second reviewer that widens coverage, but not as the approver: it said "no actionable
+comments" on a PR whose first version had a real bug, because it only saw the fixed diff.
