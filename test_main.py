@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
-from main import app, current_streak
+from main import app, current_streak, parse_days
 
 client = TestClient(app)
 
@@ -120,3 +120,18 @@ def test_current_streak_ignores_future_checkins():
 def test_current_streak_zero_when_today_missing():
     assert current_streak({date(2026, 2, 28)}, TODAY) == 0
     assert current_streak(set(), TODAY) == 0
+
+
+def test_streak_ignores_malformed_stored_day():
+    """A bad stored day (e.g. 2026-02-30) must not break the endpoint (CodeRabbit finding)."""
+    hid = client.post("/habits", json={"name": "Bad row"}).json()["id"]
+    today = date.today().isoformat()
+    client.post(f"/habits/{hid}/checkin", json={"day": "2026-02-30"})
+    client.post(f"/habits/{hid}/checkin", json={"day": today})
+    r = client.get(f"/habits/{hid}/streak")
+    assert r.status_code == 200
+    assert r.json()["streak"] == 1
+
+
+def test_parse_days_skips_invalid_values():
+    assert parse_days(["2026-03-01", "not-a-date", "2026-02-30", None]) == {date(2026, 3, 1)}
